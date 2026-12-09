@@ -518,8 +518,9 @@ print_action "Setting up ZSH"
 
 # zshenv
 zdotdir="${terminal_dir}/zdotdir"
-print_subaction "Creating .zshenv..."
-run "echo \"export ZDOTDIR=${zdotdir}\" > ~/.zshenv"
+print_subaction "Symlinking .zshenv..."
+# link-zshenv backs up an existing ~/.zshenv; exit 3 means already linked
+run "${terminal_dir}/bin/link-zshenv || [ \$? -eq 3 ]"
 
 # symlink/create zshrc
 print_subaction "Symlinking .zshrc..."
