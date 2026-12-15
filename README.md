@@ -2,7 +2,7 @@
 Everything needed to set up a new machine...Mac or a server
 
 ## Usage
-_Before installing, ensure the machine has an ssh public key already created and that key is stored in **GitHub** and that git is installed on the machine_
+_Before installing, ensure the machine has an ssh public key (e.g. `id_ed25519.pub` or `id_rsa.pub`) already created and that key is stored in **GitHub** and that git is installed on the machine_
 
 Open up a terminal and execute the following line:
 ```shell

@@ -383,8 +383,15 @@ check_for_git() {
 # we can read/write to the repo
 check_for_ssh_keys() {
     print_action 'Check that ssh key is generated...'
-    FILE=~/.ssh/id_rsa.pub
-    if [[ -f "$FILE" ]]; then
+    FILE=
+    # check the common key types, newest/preferred first
+    for key in id_ed25519 id_ecdsa id_ecdsa_sk id_ed25519_sk id_rsa id_dsa; do
+        if [[ -f ~/.ssh/$key.pub ]]; then
+            FILE=~/.ssh/$key.pub
+            break
+        fi
+    done
+    if [[ -n "$FILE" ]]; then
         run TRUE
     else
         run FALSE
