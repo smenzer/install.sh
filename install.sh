@@ -12,7 +12,7 @@ TERMINAL_REPO='git@github.com:smenzer/terminal.git'
 GIT_PATH="${HOME}/src" # must be the same as set in zshrc files in terminal repo
 CONFIG_VAR_DIR="${HOME}/.config"
 MACHINE_NAME_FILE="${CONFIG_VAR_DIR}/machine_name" # should match machines in terminal repo
-INSTALL_LOG="${HOME}/install_log.log"
+INSTALL_LOG="${HOME}/install_log_$(date +%Y%m%d-%H%M%S).log"
 
 # brew tools that get installed on all macs
 # tip: brew leaves --installed-on-request to see what is currently installed
@@ -122,7 +122,7 @@ declare -a mac_app_store_apps=(
 )
 # mac store apps that only go on laptops/computers we use (i.e. not servers)
 declare -a mac_app_store_apps_clients_only=(
-    "meeter"
+    # "meeter" # resolves to Dato, a paid app, so mas lucky fails
 )
 # brew taps required
 declare -a taps=(
@@ -248,6 +248,44 @@ print_action() {
 # prints out a subaction text
 print_subaction() {
   printf "\n%s%s%s" "    - " "$1" "${reset}"
+}
+
+# macOS "App Management" permission lets brew modify apps installed by someone else.
+# Without it, cask installs fail and keep asking for passwords. There is no API to
+# query or grant it, so probe by writing into an app we own: if that is blocked,
+# macOS shows its own prompt. Returns 0 = granted, 1 = missing, 2 = can't tell
+probe_app_management() {
+  local app probe result=2
+  for app in ${1:-/Applications}/*.app(N); do
+    # root-owned and App Store apps can fail for unrelated reasons
+    [[ -O "$app/Contents" && ! -d "$app/Contents/_MASReceipt" ]] || continue
+    probe="$app/Contents/.app_management_check"
+    touch "$probe" 2>/dev/null || return 1
+    rm -f "$probe"
+    result=0
+  done
+  return $result
+}
+
+check_for_app_management() {
+  local state settings='x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles'
+  while true; do
+    probe_app_management
+    state=$?
+    [ $state -eq 0 ] && return
+
+    printf '\nThis terminal needs the "App Management" permission to install apps.\n'
+    printf 'In System Settings > Privacy & Security > App Management, enable your terminal.\n'
+    printf 'If macOS asks to quit and reopen the terminal, do it and run this script again.\n'
+    open "$settings"
+
+    if [ $state -eq 2 ]; then
+      # nothing to test against (ie. a brand new mac), so trust the user
+      confirm "Is your terminal enabled there? [y/n]" || exit 1
+      return
+    fi
+    confirm "Check again? [y/n]" || exit 1
+  done
 }
 
 # ask for password once for all. The aim is to retain it for as long as possible so
@@ -456,6 +494,9 @@ user_name=$(whoami)
 printf '\nBefore we start, we need to make sure your machine has all the pre-requisites\n'
 check_for_git
 check_for_ssh_keys
+if is_mac; then
+    check_for_app_management
+fi
 
 # get user input up front so the script doesn't need to pause
 printf "\nAlright we're ready to go! Just a few pieces of information first...\n\n"
@@ -767,7 +808,7 @@ if is_mac; then
     print_action "Installing brew cask apps..."
     for app in "${cask_apps[@]}"; do
         print_subaction "${app}..."
-        if [ $(echo $brew_casks | grep -x "$app" ) ]; then
+        if [ $(echo $brew_casks | grep -x "$app" ) ] || [[ "$app" == "zoom" && -d "/Applications/zoom.us.app" ]]; then
             print_skipped
         else
             run 'brew install --cask --adopt "$app"'
@@ -781,7 +822,7 @@ if is_mac; then
         # cask apps that we don't need on Mac servers
         for app in "${cask_apps_clients_only[@]}"; do
             print_subaction "${app}..."
-            if [ $(echo $brew_casks | grep -x "$app" ) ]; then
+            if [ $(echo $brew_casks | grep -x "$app" ) ] || [[ "$app" == "zoom" && -d "/Applications/zoom.us.app" ]]; then
                 print_skipped
             else
                 run 'brew install --cask --adopt "$app"'
@@ -794,7 +835,7 @@ if is_mac; then
         print_action "Installing Work-specific brew cask apps..."
         for app in "${cask_apps_work_only[@]}"; do
             print_subaction "${app}..."
-            if [ $(echo $brew_casks | grep -x "$app" ) ]; then
+            if [ $(echo $brew_casks | grep -x "$app" ) ] || [[ "$app" == "zoom" && -d "/Applications/zoom.us.app" ]]; then
                 print_skipped
             else
                 run 'brew install --cask --adopt "$app"'
