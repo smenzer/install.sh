@@ -12,7 +12,7 @@ TERMINAL_REPO='git@github.com:smenzer/terminal.git'
 GIT_PATH="${HOME}/src" # must be the same as set in zshrc files in terminal repo
 CONFIG_VAR_DIR="${HOME}/.config"
 MACHINE_NAME_FILE="${CONFIG_VAR_DIR}/machine_name" # should match machines in terminal repo
-INSTALL_LOG='./install_log.log'
+INSTALL_LOG="${HOME}/install_log.log"
 
 # brew tools that get installed on all macs
 # tip: brew leaves --installed-on-request to see what is currently installed
@@ -70,43 +70,44 @@ declare -a cask_apps=(
     "netspot" # wifi / network analyzer
     "nordvpn" # vpn
     "openvpn-connect" # menzernet vpn client
-    "virtualbox" # virtual machines
+    "tailscale-app" # mesh vpn
+    # "virtualbox" # virtual machines
     "visual-studio-code" # ide
 )
 # cask apps that only go on laptops/computers we use (i.e. not servers)
 declare -a cask_apps_clients_only=(
     "adobe-creative-cloud" # adobe apps
     # "adoptopenjdk8" # jdk required for dbeaver (using jdk11 instead)
-    "asana" # stand-alone asana app
+    # "asana" # stand-alone asana app
     "bartender" # manages menu bar
     # "cheatsheet" # hold ⌘ in an app to see all shortcuts
     "claude" # claude desktop app
-    "dbeaver-community" # ui for db
-    "flotato" # converts websites into native apps
+    # "dbeaver-community" # ui for db
+    # "flotato" # converts websites into native apps
     # "gpg-suite" # encryption
     "granola" # meeting notes
     # "intel-power-gadget" # detailed analytics for intel processor; needed for istat menus (causes issues with Vagrant/Virtualbox)
     "istat-menus" # menu bar stats
-    "mqtt-explorer" # MQTT debugging UI
+    # "mqtt-explorer" # MQTT debugging UI (disabled in homebrew: fails Gatekeeper)
     # "ngrok" # share dev site externally and (optionally) with https
     "notion" # wiki / documentation tool
     "openmtp" # android file transfer
     "postman" # http request ui for api dev
     "rectangle" # window management
     "runjs" # javascript playground
-    "signal" # messaging platform
+    # "signal" # messaging platform
     "slack" # messaging platform
     "sourcetree" # source control ui
     "spotify" # music
     # "spotmenu" # spotify menu bar
-    "vagrant" # dev environment for laravel
-    "vlc" # play all videos
+    # "vagrant" # dev environment for laravel
+    # "vlc" # play all videos
     "whatsapp" # whatsapp for desktop
 )
 # cask apps that only go on work laptops
 declare -a cask_apps_work_only=(
-    "cyberduck" # ftp gui
-    "eqmac" # equaliser for mac, useful for zoom meetings to reduce bass
+    # "cyberduck" # ftp gui
+    # "eqmac" # equaliser for mac, useful for zoom meetings to reduce bass
     "firefox" # alternate browser
     "gcloud-cli" # suite of tools for google cloud storage
     "google-drive" # google drive client
@@ -205,7 +206,7 @@ run() {
         print_success
     else
         print_error
-        error_log $1 $output
+        error_log "$1" "$output"
     fi
 }
 
@@ -257,6 +258,14 @@ ask_for_sudo_password() {
   printf '%s) I will ask once for all your sudo password.\n   Most packages do no need it, but a few will.\n   Asking forit now prevents the script from being paused.\n\nSudo password:\n' "$1"
   read -s 'pw?> '
   printf '\n\n'
+
+  # validate the password and keep the sudo ticket alive until the script exits,
+  # so brew / mas / pkg installers can call sudo themselves without a password
+  if echo "$pw" | sudo -S -v 2>/dev/null; then
+    ( while kill -0 $$ 2>/dev/null; do sudo -n true; sleep 50; done ) &
+  else
+    printf 'Sudo password was not accepted; installs needing sudo will fail.\n'
+  fi
 }
 
 # ask to set the machine name. priority is:
@@ -474,9 +483,6 @@ print_section 'PREPARING INSTALL'
 
 ## temporarily turn off things that will make installs annoying on a mac
 if is_mac; then
-  print_action 'Disabling Gatekeeper temporarily...'
-  run 'echo $pw | sudo -S spctl --master-disable'
-
   print_action 'Disabling Quarantine temporarily...'
   run 'defaults write com.apple.LaunchServices LSQuarantine -bool NO'
 fi
@@ -698,6 +704,7 @@ if is_mac; then
         else
             run 'brew tap "$tap"'
         fi
+        run 'brew trust "$tap"'
     done
 
     ## CLI Tools
@@ -763,7 +770,7 @@ if is_mac; then
         if [ $(echo $brew_casks | grep -x "$app" ) ]; then
             print_skipped
         else
-            run 'echo $pw | brew install --cask "$app" --force'
+            run 'brew install --cask --adopt "$app"'
         fi
     done
 
@@ -777,7 +784,7 @@ if is_mac; then
             if [ $(echo $brew_casks | grep -x "$app" ) ]; then
                 print_skipped
             else
-                run 'echo $pw | brew install --cask "$app" --force'
+                run 'brew install --cask --adopt "$app"'
             fi
         done
     fi
@@ -790,7 +797,7 @@ if is_mac; then
             if [ $(echo $brew_casks | grep -x "$app" ) ]; then
                 print_skipped
             else
-                run 'echo $pw | brew install --cask "$app" --force'
+                run 'brew install --cask --adopt "$app"'
             fi
         done
     fi
@@ -821,9 +828,13 @@ if is_mac; then
     ## Open apps that need to be running
     print_action "Opening apps"
     declare -a apps_to_open=(
-        "/Applications/Alfred 5.app"
+        "/Applications/Alfred 6.app"
         "/Applications/Dropbox.app"
         "/Applications/KeepingYouAwake.app"
+        "/Applications/Rectangle.app"
+        "/Applications/Bartender 7.app"
+        "/Applications/iStat Menus.app"
+        "/Applications/Tailscale.app"
     )
     for app in "${apps_to_open[@]}"; do
         print_subaction "${app}..."
@@ -881,7 +892,7 @@ if is_mac; then
         )
         existing_dock_apps=$(dockutil --list)
         for dockapp in "${dockapps[@]}"; do
-            if [[ $(echo "${existing_dock_apps}" | grep $dockapp) ]]; then
+            if [[ $(echo "${existing_dock_apps}" | grep -F -- "$dockapp") ]]; then
                 run "dockutil --move \"$dockapp\" --position 1 --no-restart"
             else
                 run "dockutil --add \"/Applications/$dockapp.app\" --position 1 --no-restart"
@@ -890,34 +901,25 @@ if is_mac; then
 
         # dock remove apple stuff
         print_subaction "Remove Apple apps..."
-        run 'dockutil --no-restart --remove Safari'
-        run 'dockutil --no-restart --remove TV'
-        run 'dockutil --no-restart --remove Podcasts'
-        run 'dockutil --no-restart --remove Contacts'
-        run 'dockutil --no-restart --remove Calendar'
-        run 'dockutil --no-restart --remove Reminders'
-        run 'dockutil --no-restart --remove Maps'
-        run 'dockutil --no-restart --remove Photos'
-        run 'dockutil --no-restart --remove FaceTime'
-        run 'dockutil --no-restart --remove iBooks'
-        run 'dockutil --no-restart --remove News'
-        run 'dockutil --no-restart --remove Music'
-        run 'dockutil --no-restart --remove Mail'
-        run 'dockutil --no-restart --remove Launchpad'
-        run 'dockutil --no-restart --remove "App Store"'
-        run 'dockutil --no-restart --remove Messages'
-        run 'dockutil --no-restart --remove Notes'
-        run 'dockutil --no-restart --remove Freeform'
+        declare -a apple_dock_apps=(
+            "Safari" "TV" "Podcasts" "Contacts" "Calendar" "Reminders" "Maps" "Photos"
+            "FaceTime" "iBooks" "News" "Music" "Mail" "Launchpad" "App Store"
+            "Messages" "Notes" "Freeform"
+        )
+        for dockapp in "${apple_dock_apps[@]}"; do
+            if echo "${existing_dock_apps}" | grep -qF -- "$dockapp"; then
+                run "dockutil --no-restart --remove \"$dockapp\""
+            fi
+        done
     fi
 
     # dock configure settings
     print_subaction "Configuration..."
-    run 'm dock position LEFT'
+    run 'm dock --position left'
 
     ## Finder
     print_action "Configuring Finder..."
-    run 'm finder showpath NO'
-    run 'm finder showextensions YES'
+    run 'm finder --showextensions enable'
     run 'defaults write com.apple.finder ShowPathbar -bool true'
     run 'defaults write com.apple.finder ShowStatusBar -bool true'
     run 'defaults write -g NSDocumentSaveNewDocumentsToCloud -bool false'
@@ -986,26 +988,31 @@ SUDOERS
 
         ## Xcode CLI
         print_action 'Installing XCode CLI...'
-        run 'xcode-select --install'
+        xcode-select -p &>/dev/null && print_skipped || run 'xcode-select --install'
 
-        ## Laravel / Homestead
-        print_action 'Installing Laravel / Homestead'
+        # Disabled: vagrant and virtualbox are no longer installed (see cask lists)
+        # ## Laravel / Homestead
+        # print_action 'Installing Laravel / Homestead'
 
         # envoy
-        print_subaction 'Installing envoy...'
-        if ! is_command envoy; then
-            run 'composer global require laravel/envoy'
-        else
-            print_skipped
-        fi
+        # print_subaction 'Installing envoy...'
+        # if ! is_command envoy; then
+        #     run 'composer global require laravel/envoy'
+        # else
+        #     print_skipped
+        # fi
 
         # homestead box
-        print_subaction 'Installing Homestead Vagrant box...'
-        run 'vagrant box add laravel/homestead --provider virtualbox'
+        # print_subaction 'Installing Homestead Vagrant box...'
+        # if vagrant box list | grep -q laravel/homestead; then
+        #     print_skipped
+        # else
+        #     run 'vagrant box add laravel/homestead --provider virtualbox'
+        # fi
 
         # vagrant /etc/hosts updater
-        print_subaction 'Install /etc/hosts updater plugin...'
-        run 'vagrant plugin install vagrant-hostsupdater'
+        # print_subaction 'Install /etc/hosts updater plugin...'
+        # run 'vagrant plugin install vagrant-hostsupdater'
     fi
 
     #####
@@ -1042,9 +1049,6 @@ if is_mac; then
     run 'brew cleanup'
 
     # put back on the things that would have made installs annoying
-    print_subaction "Re-enabling Gatekeeper..."
-    run 'echo $pw | sudo -S spctl --master-enable'
-
     print_subaction "Re-enabling quarantine..."
     run 'defaults write com.apple.LaunchServices LSQuarantine -bool YES'
 else
